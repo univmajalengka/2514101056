@@ -1,0 +1,461 @@
+ ANALISIS ERROR & SOLUSI
+ Aplikasi Pendaftaran Siswa Baru - SMK Coding (PHP + MySQL)
+ Tugas Pertemuan 10-11: Menangani Error di Aplikasi
+
+File yang dianalisis:
+  1. form-daftar.php
+  2. proses-pendaftaran-2.php
+  3. koneksi.php
+  4. calon_siswa.sql
+
+Ringkasan jumlah temuan:
+  - form-daftar.php          : 6 temuan
+  - proses-pendaftaran-2.php : 9 temuan
+  - koneksi.php              : 4 temuan
+  - calon_siswa.sql          : 4 temuan
+  - Temuan lintas file       : 2 temuan
+
+Keterangan tingkat:
+  [FATAL]  = program berhenti / tidak bisa jalan
+  [ERROR]  = fitur tidak bekerja dengan benar
+  [WARNING]= muncul peringatan / berpotensi bermasalah
+  [BEST]   = pelanggaran best practice / keamanan
+
+
+ BAGIAN 1 : form-daftar.php
+
+
+------------------------------------------------------------------------------
+ 1.1 [ERROR] Deklarasi DOCTYPE salah
+------------------------------------------------------------------------------
+ Kode salah  :  <DOCTYPE >
+ Penjelasan  :  Deklarasi doctype HTML5 harus diawali tanda seru (!) dan
+                menyebut "html". Tanpa itu browser masuk "quirks mode" dan
+                tampilan bisa tidak konsisten.
+ Solusi      :  <!DOCTYPE html>
+
+------------------------------------------------------------------------------
+ 1.2 [WARNING] Atribut "for" pada label tidak terhubung ke input
+------------------------------------------------------------------------------
+ Kode salah  :  <label for="nama">Nama: </label>
+                <input type="text" name="nama" ... />
+ Penjelasan  :  Label memakai for="nama", tetapi input tidak punya id="nama".
+                Akibatnya label tidak terhubung dengan input (klik label tidak
+                memfokuskan input, dan buruk untuk aksesibilitas/screen reader).
+                Hal yang sama terjadi pada alamat, jenis_kelamin, agama,
+                dan sekolah_asal.
+ Solusi      :  Tambahkan atribut id yang sama dengan nilai "for":
+                <input type="text" id="nama" name="nama" ... />
+
+------------------------------------------------------------------------------
+ 1.3 [ERROR] Radio "Jenis Kelamin" tidak wajib diisi
+------------------------------------------------------------------------------
+ Penjelasan  :  Jika pengguna tidak memilih jenis kelamin, browser TIDAK
+                mengirim field "jenis_kelamin" sama sekali. Di
+                proses-pendaftaran-2.php, baris $_POST['jenis_kelamin']
+                akan memunculkan:
+                  PHP 8 : Warning: Undefined array key "jenis_kelamin"
+                  PHP 7 : Notice: Undefined index: jenis_kelamin
+                Lalu data kosong dimasukkan ke kolom NOT NULL.
+ Solusi      :  Tambahkan atribut "required" pada radio button, dan lakukan
+                validasi juga di sisi server (lihat 2.5).
+
+------------------------------------------------------------------------------
+ 1.4 [WARNING] Input lain tidak diberi validasi (required / maxlength)
+------------------------------------------------------------------------------
+ Penjelasan  :  Nama, alamat, dan sekolah asal bisa dikirim kosong. Kolom di
+                database dibatasi (nama 64, alamat 255, sekolah 64 karakter)
+                tetapi form tidak membatasi panjangnya, sehingga bisa memicu
+                error "Data too long for column".
+ Solusi      :  Tambahkan required dan maxlength:
+                <input type="text" id="nama" name="nama" maxlength="64" required>
+                <textarea id="alamat" name="alamat" maxlength="255" required>
+
+------------------------------------------------------------------------------
+ 1.5 [WARNING] Tidak ada meta charset
+------------------------------------------------------------------------------
+ Penjelasan  :  Tanpa <meta charset="UTF-8"> karakter khusus bisa tampil rusak.
+ Solusi      :  Tambahkan di dalam <head>:  <meta charset="UTF-8">
+
+------------------------------------------------------------------------------
+ 1.6 [BEST] Pilihan agama & atribut placeholder
+------------------------------------------------------------------------------
+ a) Pada kode di soal, atribut placeholder terpotong ke baris baru:
+        placeholder="nama
+        lengkap"
+    Tulis dalam SATU baris:  placeholder="nama lengkap"
+ b) Daftar agama memuat "Atheis" dan tidak memuat "Konghucu". Enam agama yang
+    diakui di Indonesia: Islam, Kristen, Katolik, Hindu, Buddha, Konghucu.
+    Sesuaikan daftar sesuai kebutuhan sekolah. Tambahkan juga value pada
+    <option> agar data konsisten, mis. <option value="Islam">Islam</option>
+
+
+==============================================================================
+ BAGIAN 2 : proses-pendaftaran-2.php
+==============================================================================
+
+------------------------------------------------------------------------------
+ 2.1 [FATAL] Variabel $sekolah kehilangan tanda $  (PARSE ERROR)
+------------------------------------------------------------------------------
+ Kode salah  :  sekolah = $_POST['sekolah_asal'];
+ Pesan error :  Parse error: syntax error, unexpected token "=" in
+                proses-pendaftaran-2.php on line xx
+ Penjelasan  :  Di PHP semua variabel wajib diawali $. Tanpa $, "sekolah"
+                dianggap konstanta/fungsi sehingga PHP gagal membaca
+                (parse error) dan seluruh script tidak berjalan sama sekali.
+ Solusi      :  $sekolah = $_POST['sekolah_asal'];
+
+------------------------------------------------------------------------------
+ 2.2 [BEST/SECURITY] Rawan SQL Injection
+------------------------------------------------------------------------------
+ Kode salah  :  $sql = "INSERT INTO ... VALUE ('$nama', '$alamat', ...)";
+ Penjelasan  :  Input pengguna langsung disisipkan ke query. Dua akibatnya:
+                (a) Keamanan: penyerang bisa memasukkan perintah SQL.
+                (b) Error: jika nama/alamat memuat tanda petik, mis.
+                    "Ma'ruf" atau "Jl. H. Ali's", query menjadi rusak:
+                    You have an error in your SQL syntax; check the manual
+                    ... near 's' at line 1
+ Solusi      :  Gunakan Prepared Statement (lihat kode perbaikan di bagian 6).
+
+------------------------------------------------------------------------------
+ 2.3 [WARNING] Penulisan "VALUE" sebaiknya "VALUES"
+------------------------------------------------------------------------------
+ Penjelasan  :  MySQL menerima VALUE sebagai sinonim, tetapi itu bukan SQL
+                standar dan gagal di database lain (PostgreSQL, SQL Server).
+ Solusi      :  Gunakan  VALUES (...)
+
+------------------------------------------------------------------------------
+ 2.4 [ERROR] Redirect ke index.php yang tidak ada
+------------------------------------------------------------------------------
+ Kode        :  header('Location: index.php?status=sukses');
+ Pesan error :  404 Not Found - The requested URL /index.php was not found
+ Penjelasan  :  Pada tugas hanya ada 4 file; index.php tidak disediakan,
+                sehingga setelah simpan (sukses maupun gagal) pengguna melihat
+                halaman 404.
+ Solusi      :  Buat file index.php yang membaca $_GET['status'] dan
+                menampilkan pesan, atau arahkan redirect ke halaman yang ada.
+                Contoh sederhana index.php:
+
+                <?php
+                $status = $_GET['status'] ?? '';
+                if ($status === 'sukses') echo "Pendaftaran berhasil!";
+                elseif ($status === 'gagal') echo "Pendaftaran gagal!";
+                ?>
+                <p><a href="form-daftar.php">Kembali ke formulir</a></p>
+
+------------------------------------------------------------------------------
+ 2.5 [ERROR] Tidak ada validasi data di sisi server
+------------------------------------------------------------------------------
+ Pesan error :  Warning: Undefined array key "jenis_kelamin"
+                (jika radio tidak dipilih)
+                Fatal error: Uncaught mysqli_sql_exception: Data too long
+                for column 'nama' at row 1 (PHP 8.1+, mode strict)
+ Penjelasan  :  Validasi HTML (required) bisa dilewati. Server harus tetap
+                memeriksa input.
+ Solusi      :  Gunakan trim(), operator ?? (null coalescing), dan cek kosong:
+                $jk = $_POST['jenis_kelamin'] ?? '';
+                if ($nama === '' || $jk === '') { ...redirect gagal...; exit; }
+
+------------------------------------------------------------------------------
+ 2.6 [WARNING] Tidak ada exit setelah header()
+------------------------------------------------------------------------------
+ Penjelasan  :  header('Location: ...') tidak menghentikan script. Kode di
+                bawahnya tetap berjalan.
+ Solusi      :  Selalu tambahkan  exit;  setelah header('Location: ...');
+
+------------------------------------------------------------------------------
+ 2.7 [BEST] Penyebab kegagalan query tidak diketahui
+------------------------------------------------------------------------------
+ Penjelasan  :  Jika query gagal, program hanya redirect "status=gagal" tanpa
+                mencatat alasannya, sehingga programmer sulit melacak bug.
+ Solusi      :  Catat error ke log:  error_log(mysqli_error($db));
+                (jangan tampilkan detail error SQL ke pengguna umum).
+
+------------------------------------------------------------------------------
+ 2.8 [BEST] Gunakan require_once, bukan include
+------------------------------------------------------------------------------
+ Penjelasan  :  Jika koneksi.php gagal dimuat, include hanya memberi Warning
+                lalu script lanjut dan memicu error "Undefined variable $db".
+ Solusi      :  require_once "koneksi.php";   (berhenti dengan fatal error
+                bila file tidak ditemukan)
+
+------------------------------------------------------------------------------
+ 2.9 [BEST] Pengecekan akses dan kesalahan penulisan komentar
+------------------------------------------------------------------------------
+ a) Cek metode request juga:  $_SERVER['REQUEST_METHOD'] === 'POST'
+    dan kirim status HTTP 403 saat akses langsung: http_response_code(403);
+ b) Komentar "indek.ph" -> typo, seharusnya "index.php".
+ c) Penamaan file: soal menulis "Proses-pendaftaran-2.php" (huruf besar)
+    sedangkan form memanggil "proses-pendaftaran-2.php". Di server Linux nama
+    file bersifat case-sensitive -> error 404. Samakan penulisan (huruf kecil
+    semua).
+
+
+
+ BAGIAN 3 : koneksi.php
+
+
+------------------------------------------------------------------------------
+ 3.1 [FATAL] Password database tidak sesuai
+------------------------------------------------------------------------------
+ Kode        :  $password = "12345";
+ Pesan error :  Access denied for user 'root'@'localhost'
+                (using password: YES)
+ Penjelasan  :  Pada instalasi XAMPP/Laragon bawaan, user root TIDAK memiliki
+                password (kosong). Password "12345" membuat koneksi ditolak.
+ Solusi      :  Sesuaikan dengan password MySQL Anda. Untuk XAMPP default:
+                $password = "";
+
+------------------------------------------------------------------------------
+ 3.2 [FATAL] Database belum dibuat
+------------------------------------------------------------------------------
+ Kode        :  $nama_database = "pendaftaran_siswa";
+ Pesan error :  Unknown database 'pendaftaran_siswa'
+ Penjelasan  :  Script SQL hanya membuat tabel calon_siswa, tidak membuat
+                database-nya. Jika database belum ada, koneksi gagal.
+ Solusi      :  Buat dulu lewat phpMyAdmin atau jalankan:
+                CREATE DATABASE pendaftaran_siswa
+                    CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
+                USE pendaftaran_siswa;
+                lalu import tabel calon_siswa.
+
+------------------------------------------------------------------------------
+ 3.3 [ERROR] Pengecekan "if(!$db)" tidak pernah tercapai di PHP 8.1+
+------------------------------------------------------------------------------
+ Pesan error :  Fatal error: Uncaught mysqli_sql_exception: Access denied
+                for user ...
+ Penjelasan  :  Mulai PHP 8.1 mysqli melempar exception (bukan mengembalikan
+                false) saat koneksi gagal. Akibatnya pesan die() buatan kita
+                tidak tampil, melainkan fatal error mentah yang bisa membuka
+                informasi sensitif (path file, nama user).
+ Solusi      :  Bungkus dengan try-catch (lihat kode perbaikan di bagian 6).
+
+------------------------------------------------------------------------------
+ 3.4 [BEST] Kredensial ditulis langsung & charset belum diatur
+------------------------------------------------------------------------------
+ Penjelasan  :  - Kredensial sebaiknya disimpan di file konfigurasi / .env
+                  di luar folder publik, dan jangan di-upload ke GitHub.
+                - Jangan memakai root pada aplikasi nyata; buat user khusus
+                  dengan hak akses terbatas.
+                - Charset koneksi belum diatur.
+ Solusi      :  mysqli_set_charset($db, "utf8mb4");
+
+
+ BAGIAN 4 : calon_siswa.sql
+
+------------------------------------------------------------------------------
+ 4.1 [WARNING] AUTO_INCREMENT=13
+------------------------------------------------------------------------------
+ Penjelasan  :  Ini hasil ekspor tabel lama; ID pertama yang masuk akan
+                bernomor 13, bukan 1.
+ Solusi      :  Hapus baris AUTO_INCREMENT=13 pada tabel baru.
+
+------------------------------------------------------------------------------
+ 4.2 [WARNING] Collation latin1_swedish_ci
+------------------------------------------------------------------------------
+ Penjelasan  :  Latin1 tidak mendukung semua karakter (emoji, aksara non-
+                Latin, beberapa tanda baca). Data bisa tersimpan sebagai "???"
+                atau memunculkan error:
+                Incorrect string value: '\xF0\x9F...' for column 'nama'
+ Solusi      :  Gunakan utf8mb4:
+                COLLATE='utf8mb4_general_ci'  (dan CHARSET=utf8mb4)
+
+------------------------------------------------------------------------------
+ 4.3 [WARNING] INT(11) sudah usang (deprecated)
+------------------------------------------------------------------------------
+ Penjelasan  :  Pada MySQL 8.0.17+ lebar tampilan "(11)" pada tipe integer
+                dianggap deprecated dan memunculkan warning.
+ Solusi      :  Tulis  `id` INT NOT NULL AUTO_INCREMENT
+
+------------------------------------------------------------------------------
+ 4.4 [WARNING] Tidak ada perintah pembuatan database & batas kolom
+------------------------------------------------------------------------------
+ Penjelasan  :  - Lihat 3.2 (CREATE DATABASE belum ada).
+                - Kolom NOT NULL tanpa DEFAULT: jika data kosong/terlalu
+                  panjang pada mode strict -> error
+                  "Data too long for column 'alamat' at row 1" atau
+                  "Field 'xxx' doesn't have a default value".
+ Solusi      :  Validasi panjang & isi data sebelum INSERT (lihat 1.4 & 2.5).
+
+
+
+ BAGIAN 5 : TABEL RINGKASAN PESAN ERROR UTAMA
+
+
+ No | Pesan Error                                       | Penyebab                      | Solusi
+----+---------------------------------------------------+-------------------------------+---------------------------------
+ 1  | Parse error: syntax error, unexpected token "="   | $ pada $sekolah hilang        | Tulis $sekolah = ...
+ 2  | Access denied for user 'root'@'localhost'         | Password DB salah             | Isi password sesuai MySQL / kosong
+ 3  | Unknown database 'pendaftaran_siswa'              | Database belum dibuat         | CREATE DATABASE pendaftaran_siswa
+ 4  | Warning: Undefined array key "jenis_kelamin"      | Radio tidak dipilih           | required + $_POST[..] ?? ''
+ 5  | You have an error in your SQL syntax ... near 's' | Input memuat tanda petik (')  | Prepared statement
+ 6  | 404 Not Found (index.php)                         | File index.php tidak ada      | Buat index.php
+ 7  | Data too long for column 'xxx'                    | Input melebihi panjang kolom  | maxlength + validasi server
+ 8  | Incorrect string value                            | Charset latin1                | Gunakan utf8mb4
+ 9  | Uncaught mysqli_sql_exception                     | PHP 8.1+ melempar exception   | try-catch / mysqli_report
+ 10 | Browser tampil quirks mode                        | <DOCTYPE > salah              | <!DOCTYPE html>
+
+
+
+ BAGIAN 6 : KODE SETELAH DIPERBAIKI
+
+------------------------------------------------------------------------------
+ 6.1 calon_siswa.sql
+------------------------------------------------------------------------------
+CREATE DATABASE IF NOT EXISTS `pendaftaran_siswa`
+    CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
+USE `pendaftaran_siswa`;
+
+CREATE TABLE `calon_siswa` (
+    `id`            INT          NOT NULL AUTO_INCREMENT,
+    `nama`          VARCHAR(64)  NOT NULL,
+    `alamat`        VARCHAR(255) NOT NULL,
+    `jenis_kelamin` VARCHAR(16)  NOT NULL,
+    `agama`         VARCHAR(16)  NOT NULL,
+    `sekolah_asal`  VARCHAR(64)  NOT NULL,
+    PRIMARY KEY (`id`)
+)
+ENGINE=InnoDB
+DEFAULT CHARSET=utf8mb4
+COLLATE=utf8mb4_general_ci;
+
+
+------------------------------------------------------------------------------
+ 6.2 koneksi.php
+------------------------------------------------------------------------------
+<?php
+$server        = "localhost";
+$user          = "root";
+$password      = "";                 // sesuaikan dengan password MySQL Anda
+$nama_database = "pendaftaran_siswa";
+
+// Agar error mysqli berupa exception (konsisten di semua versi PHP)
+mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+
+try {
+    $db = mysqli_connect($server, $user, $password, $nama_database);
+    mysqli_set_charset($db, "utf8mb4");
+} catch (mysqli_sql_exception $e) {
+    error_log("Koneksi DB gagal: " . $e->getMessage());
+    die("Gagal terhubung dengan database. Silakan hubungi administrator.");
+}
+?>
+
+
+------------------------------------------------------------------------------
+ 6.3 form-daftar.php
+------------------------------------------------------------------------------
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <title>Formulir Pendaftaran Siswa Baru | SMK Coding</title>
+</head>
+<body>
+    <header>
+        <h3>Formulir Pendaftaran Siswa Baru</h3>
+    </header>
+
+    <form action="proses-pendaftaran-2.php" method="POST">
+        <fieldset>
+            <p>
+                <label for="nama">Nama: </label>
+                <input type="text" id="nama" name="nama"
+                       placeholder="nama lengkap" maxlength="64" required>
+            </p>
+            <p>
+                <label for="alamat">Alamat: </label>
+                <textarea id="alamat" name="alamat" maxlength="255" required></textarea>
+            </p>
+            <p>
+                <label>Jenis Kelamin: </label>
+                <label><input type="radio" name="jenis_kelamin"
+                       value="laki-laki" required> Laki-laki</label>
+                <label><input type="radio" name="jenis_kelamin"
+                       value="perempuan"> Perempuan</label>
+            </p>
+            <p>
+                <label for="agama">Agama: </label>
+                <select id="agama" name="agama" required>
+                    <option value="Islam">Islam</option>
+                    <option value="Kristen">Kristen</option>
+                    <option value="Katolik">Katolik</option>
+                    <option value="Hindu">Hindu</option>
+                    <option value="Buddha">Buddha</option>
+                    <option value="Konghucu">Konghucu</option>
+                </select>
+            </p>
+            <p>
+                <label for="sekolah_asal">Sekolah Asal: </label>
+                <input type="text" id="sekolah_asal" name="sekolah_asal"
+                       placeholder="nama sekolah" maxlength="64" required>
+            </p>
+            <p>
+                <input type="submit" value="Daftar" name="daftar">
+            </p>
+        </fieldset>
+    </form>
+</body>
+</html>
+
+
+------------------------------------------------------------------------------
+ 6.4 proses-pendaftaran-2.php
+------------------------------------------------------------------------------
+<?php
+require_once "koneksi.php";
+
+// Hanya izinkan akses lewat tombol "daftar" dengan metode POST
+if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !isset($_POST['daftar'])) {
+    http_response_code(403);
+    die("Akses dilarang...");
+}
+
+// Ambil & bersihkan data dari formulir
+$nama    = trim($_POST['nama'] ?? '');
+$alamat  = trim($_POST['alamat'] ?? '');
+$jk      = $_POST['jenis_kelamin'] ?? '';
+$agama   = $_POST['agama'] ?? '';
+$sekolah = trim($_POST['sekolah_asal'] ?? '');
+
+// Validasi di sisi server
+if ($nama === '' || $alamat === '' || $jk === '' || $agama === '' || $sekolah === ''
+    || mb_strlen($nama) > 64 || mb_strlen($alamat) > 255 || mb_strlen($sekolah) > 64) {
+    header('Location: index.php?status=gagal');
+    exit;
+}
+
+try {
+    // Prepared statement -> aman dari SQL Injection & tanda petik
+    $sql  = "INSERT INTO calon_siswa (nama, alamat, jenis_kelamin, agama, sekolah_asal)
+             VALUES (?, ?, ?, ?, ?)";
+    $stmt = mysqli_prepare($db, $sql);
+    mysqli_stmt_bind_param($stmt, "sssss", $nama, $alamat, $jk, $agama, $sekolah);
+    mysqli_stmt_execute($stmt);
+    mysqli_stmt_close($stmt);
+
+    header('Location: index.php?status=sukses');
+    exit;
+} catch (mysqli_sql_exception $e) {
+    error_log("Simpan data gagal: " . $e->getMessage());
+    header('Location: index.php?status=gagal');
+    exit;
+}
+?>
+
+
+
+ BAGIAN 7 : LANGKAH MENJALANKAN PROGRAM
+
+ 1. Jalankan Apache & MySQL di XAMPP/Laragon.
+ 2. Buka phpMyAdmin, import/jalankan script calon_siswa.sql (6.1).
+ 3. Simpan semua file PHP di folder htdocs/pendaftaran/ (nama file huruf
+    kecil semua, sertakan juga index.php dari poin 2.4).
+ 4. Buka  http://localhost/pendaftaran/form-daftar.php
+ 5. Isi formulir, klik "Daftar", lalu cek data di tabel calon_siswa.
+ 6. Uji kasus error: kosongkan field, isi nama dengan tanda petik (Ma'ruf),
+    dan akses proses-pendaftaran-2.php langsung dari browser.
+
+
+ SELESAI
+
